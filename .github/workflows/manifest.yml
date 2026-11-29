@@ -7,7 +7,7 @@ on:
       - "profiles/**"
       # manifest.json and its generator are included so that a hand-edited
       # manifest, or a generator change that alters output shape, is still
-      # regenerated and attested. This cannot loop: the commit below is pushed
+      # regenerated and attested. This cannot loop: the commit below is made
       # with the default GITHUB_TOKEN, which never triggers workflows.
       - "manifest.json"
       - "scripts/manifest.ts"
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 # Serialize runs. Two close-together pushes would otherwise both regenerate and
-# race on `git push`; the loser fails and skips the attest step, leaving the
+# race on the commit; the loser fails and skips the attest step, leaving the
 # merged manifest unattested. Never cancel -- a run killed mid-push is worse.
 concurrency:
   group: manifest
@@ -37,20 +37,46 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - run: bun run manifest
-      - name: Commit updated manifest
+      # Committed through the GraphQL API, not `git push`: GitHub signs a commit
+      # that createCommitOnBranch makes with the workflow's token and shows it
+      # as Verified, so the bot's commits are signed like everyone else's. A
+      # `git commit` here would be unsigned.
+      - name: Commit updated manifest (signed by GitHub)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add manifest.json
-          git diff --staged --quiet || git commit -m "chore: regenerate manifest.json"
-          # The concurrency group serializes runs against each other, but a human
-          # push landing mid-run still rejects this one non-fast-forward, which
-          # would fail the job and skip the attest step -- leaving manifest.json
-          # stale and unattested. Rebase onto the new tip and retry once.
-          git push || { git pull --rebase && git push; }
+          commit() {
+            jq -n --arg repo "$GITHUB_REPOSITORY" --arg branch "$BRANCH" \
+              --arg head "$(git rev-parse HEAD)" --arg contents "$(base64 -w0 manifest.json)" \
+              '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid url } } }",
+                variables: {input: {
+                  branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                  expectedHeadOid: $head,
+                  message: {headline: "chore: regenerate manifest.json"},
+                  fileChanges: {additions: [{path: "manifest.json", contents: $contents}]}}}}' |
+              gh api graphql --input - --jq '.data.createCommitOnBranch.commit.url'
+          }
+          # status, not diff: it also sees a manifest the generator recreated untracked.
+          current() { [ -z "$(git status --porcelain -- manifest.json)" ]; }
+          if current; then echo "manifest.json is current"; exit 0; fi
+          # expectedHeadOid fails the commit when a push landed mid-run (the
+          # concurrency group only serializes these runs against each other).
+          # Without a retry the job would fail and skip the attest step, leaving
+          # manifest.json stale and unattested. So regenerate from the new tip,
+          # so what is committed and attested is built from what is on the
+          # branch, and retry once.
+          if ! commit; then
+            git fetch --depth=1 origin "$BRANCH"
+            git checkout --force -B "$BRANCH" FETCH_HEAD
+            bun install --frozen-lockfile
+            bun run manifest
+            if current; then echo "manifest.json is current"; exit 0; fi
+            commit
+          fi
 
       # Must live in this job, not a separate workflow keyed on `manifest.json`.
-      # The commit above is pushed with the default GITHUB_TOKEN, and GitHub does
+      # The commit above is made with the default GITHUB_TOKEN, and GitHub does
       # not trigger workflows from such pushes -- so a push-triggered signing
       # workflow would only ever attest the pre-regeneration content.
       #
