@@ -57,7 +57,9 @@ jobs:
                   fileChanges: {additions: [{path: "manifest.json", contents: $contents}]}}}}' |
               gh api graphql --input - --jq '.data.createCommitOnBranch.commit.url'
           }
-          if git diff --quiet -- manifest.json; then echo "manifest.json is current"; exit 0; fi
+          # status, not diff: it also sees a manifest the generator recreated untracked.
+          current() { [ -z "$(git status --porcelain -- manifest.json)" ]; }
+          if current; then echo "manifest.json is current"; exit 0; fi
           # expectedHeadOid fails the commit when a push landed mid-run (the
           # concurrency group only serializes these runs against each other).
           # Without a retry the job would fail and skip the attest step, leaving
@@ -69,7 +71,7 @@ jobs:
             git checkout --force -B "$BRANCH" FETCH_HEAD
             bun install --frozen-lockfile
             bun run manifest
-            if git diff --quiet -- manifest.json; then echo "manifest.json is current"; exit 0; fi
+            if current; then echo "manifest.json is current"; exit 0; fi
             commit
           fi
 
