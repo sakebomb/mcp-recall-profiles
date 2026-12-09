@@ -1,0 +1,60 @@
+name: Profile request
+description: Ask for a profile for an MCP server, or report that a profile drops something you need
+title: "[Profile]: "
+labels: ["type:feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Profiles are TOML files that tell mcp-recall how to summarize one MCP server's output. You can write one yourself without TypeScript: see [CONTRIBUTING.md](https://github.com/sakebomb/mcp-recall-profiles/blob/main/CONTRIBUTING.md) and the [profile schema](https://github.com/sakebomb/mcp-recall/blob/main/docs/profile-schema.md).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is this about?
+      options:
+        - A new profile for an MCP server that has none
+        - An existing profile drops something Claude needs
+    validations:
+      required: true
+  - type: input
+    id: mcp
+    attributes:
+      label: MCP server
+      description: Its name and where it comes from.
+      placeholder: "mcp-notion: https://github.com/..."
+    validations:
+      required: true
+  - type: textarea
+    id: tools
+    attributes:
+      label: Tool names
+      description: The tools whose output should be summarized, as Claude Code names them.
+      placeholder: "mcp__notion__search, mcp__notion__get_page"
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample output
+      description: |
+        Paste one response, or describe its shape. **Remove tokens, keys, emails and other personal data first.** This issue is public.
+        For an existing profile, `mcp-recall profiles test <name>` shows what the profile keeps from a stored or saved response.
+      render: json
+  - type: textarea
+    id: fields
+    attributes:
+      label: What must be kept
+      description: The fields Claude needs (e.g. id, title, status, url), or, for an existing profile, what it drops that you needed.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: mcp-recall version
+      description: The output of `mcp-recall --version`.
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to write or fix the profile myself (`mcp-recall profiles retrain <mcp>` may suggest the fields)
